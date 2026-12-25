@@ -73,6 +73,7 @@ class ScreenCaptureService : Service() {
                 virtualDisplay = null
                 imageReader?.close()
                 imageReader = null
+                projection = null
             }
         }, null)
 
