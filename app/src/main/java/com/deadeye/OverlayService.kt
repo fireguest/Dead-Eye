@@ -1,7 +1,6 @@
 // DeadEye — OverlayService.kt
 package com.deadeye
 
-import android.app.Service
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -23,10 +22,10 @@ object OverlayService {
         boxView?.clear()
     }
 
-    fun attach(service: Service) {
+    fun attach(context: Context) {
         if (boxView != null) return
-        val wm = service.getSystemService(Service.WINDOW_SERVICE) as WindowManager
-        val view = BoxView(service)
+        val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val view = BoxView(context)
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -40,9 +39,9 @@ object OverlayService {
         boxView = view
     }
 
-    fun detach(service: Service) {
+    fun detach(context: Context) {
         boxView?.let {
-            val wm = service.getSystemService(Service.WINDOW_SERVICE) as WindowManager
+            val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
             wm.removeView(it)
         }
         boxView = null
