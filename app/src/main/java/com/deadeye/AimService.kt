@@ -7,6 +7,7 @@ import android.graphics.Path
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
+import kotlin.math.abs
 import kotlin.math.sqrt
 import kotlin.random.Random
 
@@ -15,6 +16,9 @@ class AimService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var lastAimTime = 0L
     private var lastTriggerTime = 0L
+    private var lastTargetPosX = -1f
+    private var lastTargetPosY = -1f
+    private var lastMoveTime = 0L
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() {}
@@ -40,12 +44,19 @@ class AimService : AccessibilityService() {
 
                 val now = System.currentTimeMillis()
 
-                if (dist <= p.fovRadius && now - lastAimTime >= 60L) {
+                // Só puxa se o alvo se moveu nos últimos 250ms (cenário parado não puxa).
+                val moved = abs(cx - lastTargetPosX) + abs(cy - lastTargetPosY) > 3f
+                if (moved) lastMoveTime = now
+                lastTargetPosX = cx
+                lastTargetPosY = cy
+                val isMoving = now - lastMoveTime < 250L
+
+                if (dist <= p.fovRadius && isMoving && now - lastAimTime >= 60L) {
                     lastAimTime = now
                     dispatchAim(dx, dy, p)
                 }
 
-                if (p.triggerEnabled && dist <= p.fovRadius && now - lastTriggerTime >= 300L) {
+                if (p.triggerEnabled && dist <= p.fovRadius && isMoving && now - lastTriggerTime >= 300L) {
                     lastTriggerTime = now
                     dispatchTrigger(cx, cy)
                 }
@@ -54,13 +65,13 @@ class AimService : AccessibilityService() {
         }
     }
 
-    // A âncora do stroke é a região do joystick de mira (lado direito).
+    // Âncora no joystick de mira (canto inferior direito do HUD do A15).
     // O arrasto é proporcional ao desvio do alvo em relação ao centro da tela.
     private fun dispatchAim(dx: Float, dy: Float, p: Profile) {
         val screenW = resources.displayMetrics.widthPixels.toFloat()
         val screenH = resources.displayMetrics.heightPixels.toFloat()
-        val anchorX = screenW * 0.78f
-        val anchorY = screenH * 0.50f
+        val anchorX = screenW * 0.83f
+        val anchorY = screenH * 0.82f
 
         val pullX = dx * 0.35f
         val pullY = dy * 0.35f
