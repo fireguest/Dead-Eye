@@ -2,11 +2,13 @@
 package com.deadeye
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -45,6 +47,7 @@ class MainActivity : Activity() {
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private var captureRequested = false
+    private var activeDialog: AlertDialog? = null
 
     private val RED = Color.parseColor("#D32F2F")
     private val RED_DARK = Color.parseColor("#9A0007")
@@ -132,7 +135,7 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2f)
             setOnClickListener { startCapture() }
         })
-        footer.addView(Space(this).apply {
+        footer.addView(View(this).apply {
             layoutParams = LinearLayout.LayoutParams(12, 1)
         })
         footer.addView(Button(this).apply {
@@ -165,13 +168,6 @@ class MainActivity : Activity() {
         page.addView(wrapCard(espToggle))
         page.addView(wrapCard(aimToggle))
         page.addView(wrapCard(triggerToggle))
-
-        page.addView(TextView(this).apply {
-            text = "Ative 'Sobrepor outros apps' e 'Acessibilidade' nas configurações do Android antes do START."
-            textSize = 11f
-            setTextColor(TEXT_DIM)
-            setPadding(4, 16, 4, 0)
-        })
 
         return page
     }
@@ -372,10 +368,91 @@ class MainActivity : Activity() {
     }
 
     private fun startCapture() {
-        if (!Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "Ative 'Sobrepor outros apps' nas configurações", Toast.LENGTH_LONG).show()
+        val missing = mutableListOf<String>()
+        if (!Settings.canDrawOverlays(this)) missing.add("Sobrepor outros apps")
+        if (!isAccessibilityEnabled()) missing.add("Acessibilidade")
+
+        if (missing.isNotEmpty()) {
+            showChecklist(missing)
             return
         }
+        proceedStart()
+    }
+
+    private fun showChecklist(missing: List<String>) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(CARD)
+            setPadding(48, 32, 48, 32)
+        }
+
+        box.addView(TextView(this).apply {
+            text = "Antes de começar"
+            textSize = 18f
+            setTypeface(Typeface.DEFAULT_BOLD)
+            setTextColor(RED)
+            setPadding(0, 0, 0, 8)
+        })
+
+        box.addView(TextView(this).apply {
+            text = "Ative o que estiver faltando e tente de novo:"
+            textSize = 12f
+            setTextColor(TEXT_DIM)
+            setPadding(0, 0, 0, 16)
+        })
+
+        for (item in missing) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, 14, 0, 14)
+            }
+            row.addView(TextView(this).apply {
+                text = "●"
+                textSize = 14f
+                setTextColor(RED)
+            })
+            row.addView(TextView(this).apply {
+                text = item
+                textSize = 14f
+                setTextColor(TEXT)
+                setPadding(12, 0, 0, 0)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            row.setOnClickListener {
+                if (item == "Sobrepor outros apps") {
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                } else {
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }
+            }
+            box.addView(row)
+        }
+
+        box.addView(Button(this).apply {
+            text = "FECHAR"
+            setTextColor(BLACK)
+            setBackgroundColor(RED)
+            setOnClickListener { dismissDialog() }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 16 }
+        })
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(box)
+            .create()
+        dialog.show()
+        activeDialog = dialog
+    }
+
+    private fun dismissDialog() {
+        activeDialog?.dismiss()
+        activeDialog = null
+    }
+
+    private fun proceedStart() {
         Config.save(this)
         val intent = projectionManager.createScreenCaptureIntent()
         @Suppress("DEPRECATION")
@@ -402,6 +479,13 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        dismissDialog()
+        Config.load(this)
+        reloadUiFromConfig()
+    }
+
     override fun onPause() {
         super.onPause()
         Config.save(this)
@@ -418,11 +502,9 @@ class MainActivity : Activity() {
     }
 
     private fun updateChips() {
-        val overlayOn = Settings.canDrawOverlays(this)
-        val accessOn = isAccessibilityEnabled()
         paintChip(chipCapture, captureRequested)
-        paintChip(chipAccess, accessOn)
-        paintChip(chipOverlay, overlayOn)
+        paintChip(chipAccess, isAccessibilityEnabled())
+        paintChip(chipOverlay, Settings.canDrawOverlays(this))
     }
 
     private fun paintChip(chip: TextView, active: Boolean) {
@@ -448,12 +530,16 @@ class MainActivity : Activity() {
     }
 
     private fun isAccessibilityEnabled(): Boolean {
-        val expected = "$packageName/${AimService::class.java.name}"
+        val cls = AimService::class.java.name
+        val forms = listOf(
+            "$packageName/$cls",
+            "$packageName/.${AimService::class.java.simpleName}"
+        )
         val enabled = Settings.Secure.getString(
             contentResolver,
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
         ) ?: return false
-        return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
+        return enabled.split(':').any { s -> forms.any { it.equals(s, ignoreCase = true) } }
     }
 
     companion object {
