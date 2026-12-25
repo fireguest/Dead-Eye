@@ -46,73 +46,77 @@ object VisionDetector {
         buffer.get(bytes)
 
         val mat = Mat(height, width, CvType.CV_8UC4)
-        mat.put(0, 0, bytes)
-
         val rgb = Mat()
-        Imgproc.cvtColor(mat, rgb, Imgproc.COLOR_RGBA2RGB)
-
         val hsv = Mat()
-        Imgproc.cvtColor(rgb, hsv, Imgproc.COLOR_RGB2HSV)
-
         val mask1 = Mat()
         val mask2 = Mat()
-        Core.inRange(hsv, RED_LO_1, RED_HI_1, mask1)
-        Core.inRange(hsv, RED_LO_2, RED_HI_2, mask2)
-
         val mask = Mat()
-        Core.bitwise_or(mask1, mask2, mask)
-
-        val kernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(5.0, 5.0))
-        Imgproc.morphologyEx(mask, mask, Imgproc.MORPH_CLOSE, kernel)
-        Imgproc.morphologyEx(mask, mask, Imgproc.MORPH_OPEN, kernel)
-
-        val contours = ArrayList<MatOfPoint>()
         val hierarchy = Mat()
-        Imgproc.findContours(mask, contours, hierarchy, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE)
+        val contours = ArrayList<MatOfPoint>()
 
-        var best: MatOfPoint? = null
-        var bestArea = 0.0
+        try {
+            mat.put(0, 0, bytes)
 
-        for (c in contours) {
-            val area = Imgproc.contourArea(c)
-            if (area !in MIN_AREA..MAX_AREA) continue
+            Imgproc.cvtColor(mat, rgb, Imgproc.COLOR_RGBA2RGB)
+            Imgproc.cvtColor(rgb, hsv, Imgproc.COLOR_RGB2HSV)
 
-            val rect = Imgproc.boundingRect(c)
-            val cy = rect.y + rect.height / 2f
-            if (cy < height * 0.12f || cy > height * 0.85f) continue
+            Core.inRange(hsv, RED_LO_1, RED_HI_1, mask1)
+            Core.inRange(hsv, RED_LO_2, RED_HI_2, mask2)
+            Core.bitwise_or(mask1, mask2, mask)
 
-            val aspect = rect.width.toFloat() / rect.height.toFloat()
-            if (aspect !in MIN_ASPECT..MAX_ASPECT) continue
+            val kernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(5.0, 5.0))
+            Imgproc.morphologyEx(mask, mask, Imgproc.MORPH_CLOSE, kernel)
+            Imgproc.morphologyEx(mask, mask, Imgproc.MORPH_OPEN, kernel)
 
-            if (area > bestArea) {
-                bestArea = area
-                best = c
+            Imgproc.findContours(
+                mask, contours, hierarchy,
+                Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE
+            )
+
+            var best: MatOfPoint? = null
+            var bestArea = 0.0
+
+            for (c in contours) {
+                val area = Imgproc.contourArea(c)
+                if (area !in MIN_AREA..MAX_AREA) continue
+
+                val rect = Imgproc.boundingRect(c)
+                val cy = rect.y + rect.height / 2f
+                if (cy < height * 0.12f || cy > height * 0.85f) continue
+
+                val aspect = rect.width.toFloat() / rect.height.toFloat()
+                if (aspect !in MIN_ASPECT..MAX_ASPECT) continue
+
+                if (area > bestArea) {
+                    bestArea = area
+                    best = c
+                }
             }
-        }
 
-        if (best != null) {
-            val moments = Imgproc.moments(best)
-            lastTargetX = (moments.m10 / moments.m00).toFloat()
-            lastTargetY = (moments.m01 / moments.m00).toFloat()
-            hasTarget = true
+            if (best != null) {
+                val moments = Imgproc.moments(best)
+                lastTargetX = (moments.m10 / moments.m00).toFloat()
+                lastTargetY = (moments.m01 / moments.m00).toFloat()
+                hasTarget = true
 
-            if (Config.active.espEnabled) {
-                OverlayService.updateBox(best, width, height)
+                if (Config.active.espEnabled) {
+                    OverlayService.updateBox(best, width, height)
+                } else {
+                    OverlayService.clearBox()
+                }
             } else {
+                hasTarget = false
                 OverlayService.clearBox()
             }
-        } else {
-            hasTarget = false
-            OverlayService.clearBox()
+        } finally {
+            mat.release()
+            rgb.release()
+            hsv.release()
+            mask1.release()
+            mask2.release()
+            mask.release()
+            hierarchy.release()
+            contours.forEach { it.release() }
         }
-
-        mat.release()
-        rgb.release()
-        hsv.release()
-        mask1.release()
-        mask2.release()
-        mask.release()
-        hierarchy.release()
-        contours.forEach { it.release() }
     }
 }
