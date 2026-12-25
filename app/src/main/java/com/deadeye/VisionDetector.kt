@@ -1,0 +1,118 @@
+// DeadEye — VisionDetector.kt
+package com.deadeye
+
+import android.media.Image
+import org.opencv.android.OpenCVLoader
+import org.opencv.core.*
+import org.opencv.imgproc.Imgproc
+import java.nio.ByteBuffer
+
+object VisionDetector {
+
+    private val RED_LO_1 = Scalar(0.0, 100.0, 50.0)
+    private val RED_HI_1 = Scalar(25.0, 255.0, 255.0)
+    private val RED_LO_2 = Scalar(160.0, 100.0, 50.0)
+    private val RED_HI_2 = Scalar(180.0, 255.0, 255.0)
+
+    private const val MIN_AREA = 150.0
+    private const val MAX_AREA = 120000.0
+    private const val MIN_ASPECT = 0.25
+    private const val MAX_ASPECT = 4.0
+
+    private var initialized = false
+    private var frameCount = 0
+
+    @Volatile var lastTargetX: Float = -1f
+    @Volatile var lastTargetY: Float = -1f
+    @Volatile var hasTarget: Boolean = false
+
+    fun init() {
+        if (!initialized) {
+            OpenCVLoader.initDebug()
+            initialized = true
+        }
+    }
+
+    fun onFrame(image: Image, width: Int, height: Int) {
+        if (!initialized) init()
+
+        frameCount++
+        if (frameCount % 3 != 0) return
+
+        val plane = image.planes[0]
+        val buffer: ByteBuffer = plane.buffer
+        val expected = width * height * 4
+        val bytes = ByteArray(minOf(buffer.remaining(), expected))
+        buffer.get(bytes)
+
+        val mat = Mat(height, width, CvType.CV_8UC4)
+        mat.put(0, 0, bytes)
+
+        val rgb = Mat()
+        Imgproc.cvtColor(mat, rgb, Imgproc.COLOR_RGBA2RGB)
+
+        val hsv = Mat()
+        Imgproc.cvtColor(rgb, hsv, Imgproc.COLOR_RGB2HSV)
+
+        val mask1 = Mat()
+        val mask2 = Mat()
+        Core.inRange(hsv, RED_LO_1, RED_HI_1, mask1)
+        Core.inRange(hsv, RED_LO_2, RED_HI_2, mask2)
+
+        val mask = Mat()
+        Core.bitwise_or(mask1, mask2, mask)
+
+        val kernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(5.0, 5.0))
+        Imgproc.morphologyEx(mask, mask, Imgproc.MORPH_CLOSE, kernel)
+        Imgproc.morphologyEx(mask, mask, Imgproc.MORPH_OPEN, kernel)
+
+        val contours = ArrayList<MatOfPoint>()
+        val hierarchy = Mat()
+        Imgproc.findContours(mask, contours, hierarchy, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE)
+
+        var best: MatOfPoint? = null
+        var bestArea = 0.0
+
+        for (c in contours) {
+            val area = Imgproc.contourArea(c)
+            if (area !in MIN_AREA..MAX_AREA) continue
+
+            val rect = Imgproc.boundingRect(c)
+            val cy = rect.y + rect.height / 2f
+            if (cy < height * 0.12f || cy > height * 0.85f) continue
+
+            val aspect = rect.width.toFloat() / rect.height.toFloat()
+            if (aspect !in MIN_ASPECT..MAX_ASPECT) continue
+
+            if (area > bestArea) {
+                bestArea = area
+                best = c
+            }
+        }
+
+        if (best != null) {
+            val moments = Imgproc.moments(best)
+            lastTargetX = (moments.m10 / moments.m00).toFloat()
+            lastTargetY = (moments.m01 / moments.m00).toFloat()
+            hasTarget = true
+
+            if (Config.active.espEnabled) {
+                OverlayService.updateBox(best, width, height)
+            } else {
+                OverlayService.clearBox()
+            }
+        } else {
+            hasTarget = false
+            OverlayService.clearBox()
+        }
+
+        mat.release()
+        rgb.release()
+        hsv.release()
+        mask1.release()
+        mask2.release()
+        mask.release()
+        hierarchy.release()
+        contours.forEach { it.release() }
+    }
+}
