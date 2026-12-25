@@ -9,15 +9,20 @@ import java.nio.ByteBuffer
 
 object VisionDetector {
 
-    private val RED_LO_1 = Scalar(0.0, 100.0, 50.0)
-    private val RED_HI_1 = Scalar(25.0, 255.0, 255.0)
-    private val RED_LO_2 = Scalar(160.0, 100.0, 50.0)
+    // Vermelho puro/saturado (contorno do inimigo), descarta laranja/marrom do mapa.
+    private val RED_LO_1 = Scalar(0.0, 180.0, 180.0)
+    private val RED_HI_1 = Scalar(8.0, 255.0, 255.0)
+    private val RED_LO_2 = Scalar(172.0, 180.0, 180.0)
     private val RED_HI_2 = Scalar(180.0, 255.0, 255.0)
 
-    private const val MIN_AREA = 150.0
+    private const val MIN_AREA = 200.0
     private const val MAX_AREA = 120000.0
     private const val MIN_ASPECT = 0.25
     private const val MAX_ASPECT = 4.0
+
+    // Exige 3 frames seguidos detectando o mesmo alvo antes de confirmar.
+    private const val REQUIRED_FRAMES = 3
+    private var confirmFrames = 0
 
     private var initialized = false
     private var frameCount = 0
@@ -37,7 +42,7 @@ object VisionDetector {
         if (!initialized) init()
 
         frameCount++
-        if (frameCount % 3 != 0) return
+        if (frameCount % 2 != 0) return
 
         val plane = image.planes[0]
         val buffer: ByteBuffer = plane.buffer
@@ -56,7 +61,6 @@ object VisionDetector {
 
         try {
             mat.put(0, 0, bytes)
-
             Imgproc.cvtColor(mat, rgb, Imgproc.COLOR_RGBA2RGB)
             Imgproc.cvtColor(rgb, hsv, Imgproc.COLOR_RGB2HSV)
 
@@ -82,7 +86,7 @@ object VisionDetector {
 
                 val rect = Imgproc.boundingRect(c)
                 val cy = rect.y + rect.height / 2f
-                if (cy < height * 0.12f || cy > height * 0.85f) continue
+                if (cy < height * 0.15f || cy > height * 0.85f) continue
 
                 val aspect = rect.width.toFloat() / rect.height.toFloat()
                 if (aspect !in MIN_ASPECT..MAX_ASPECT) continue
@@ -94,6 +98,10 @@ object VisionDetector {
             }
 
             if (best != null) {
+                confirmFrames++
+                if (confirmFrames < REQUIRED_FRAMES) {
+                    return
+                }
                 val moments = Imgproc.moments(best)
                 lastTargetX = (moments.m10 / moments.m00).toFloat()
                 lastTargetY = (moments.m01 / moments.m00).toFloat()
@@ -105,6 +113,7 @@ object VisionDetector {
                     OverlayService.clearBox()
                 }
             } else {
+                confirmFrames = 0
                 hasTarget = false
                 OverlayService.clearBox()
             }
