@@ -42,7 +42,7 @@ class AimService : AccessibilityService() {
 
                 if (dist <= p.fovRadius && now - lastAimTime >= 60L) {
                     lastAimTime = now
-                    dispatchAim(cx, cy, p)
+                    dispatchAim(dx, dy, p)
                 }
 
                 if (p.triggerEnabled && dist <= p.fovRadius && now - lastTriggerTime >= 300L) {
@@ -54,14 +54,24 @@ class AimService : AccessibilityService() {
         }
     }
 
-    private fun dispatchAim(targetX: Float, targetY: Float, p: Profile) {
+    // A âncora do stroke é a região do joystick de mira (lado direito).
+    // O arrasto é proporcional ao desvio do alvo em relação ao centro da tela.
+    private fun dispatchAim(dx: Float, dy: Float, p: Profile) {
+        val screenW = resources.displayMetrics.widthPixels.toFloat()
+        val screenH = resources.displayMetrics.heightPixels.toFloat()
+        val anchorX = screenW * 0.78f
+        val anchorY = screenH * 0.50f
+
+        val pullX = dx * 0.35f
+        val pullY = dy * 0.35f
+
         val j = p.jitterPx
         val jx = Random.nextFloat() * j * 2f - j
         val jy = Random.nextFloat() * j * 2f - j
 
         val path = Path().apply {
-            moveTo(targetX, targetY)
-            lineTo(targetX + jx, targetY + jy)
+            moveTo(anchorX, anchorY)
+            lineTo(anchorX + pullX + jx, anchorY + pullY + jy)
         }
 
         val duration = (p.smoothMs * (0.7f + Random.nextFloat() * 0.6f)).toLong().coerceAtLeast(40L)
