@@ -44,14 +44,13 @@ class AimService : AccessibilityService() {
 
                 val now = System.currentTimeMillis()
 
-                // Só puxa se o alvo se moveu nos últimos 250ms (cenário parado não puxa).
                 val moved = abs(cx - lastTargetPosX) + abs(cy - lastTargetPosY) > 3f
                 if (moved) lastMoveTime = now
                 lastTargetPosX = cx
                 lastTargetPosY = cy
                 val isMoving = now - lastMoveTime < 250L
 
-                if (dist <= p.fovRadius && isMoving && now - lastAimTime >= 60L) {
+                if (dist <= p.fovRadius && isMoving && now - lastAimTime >= 40L) {
                     lastAimTime = now
                     dispatchAim(dx, dy, p)
                 }
@@ -65,16 +64,21 @@ class AimService : AccessibilityService() {
         }
     }
 
-    // Âncora no joystick de mira (canto inferior direito do HUD do A15).
-    // O arrasto é proporcional ao desvio do alvo em relação ao centro da tela.
     private fun dispatchAim(dx: Float, dy: Float, p: Profile) {
         val screenW = resources.displayMetrics.widthPixels.toFloat()
         val screenH = resources.displayMetrics.heightPixels.toFloat()
         val anchorX = screenW * 0.83f
         val anchorY = screenH * 0.82f
 
-        val pullX = dx * 0.35f
-        val pullY = dy * 0.35f
+        // Pull curto e limitado: evita arrancar a câmera e cancelar o toque físico.
+        var pullX = dx * 0.10f
+        var pullY = dy * 0.10f
+        val maxPull = 40f
+        val pullDist = sqrt(pullX * pullX + pullY * pullY)
+        if (pullDist > maxPull) {
+            pullX = pullX * (maxPull / pullDist)
+            pullY = pullY * (maxPull / pullDist)
+        }
 
         val j = p.jitterPx
         val jx = Random.nextFloat() * j * 2f - j
